@@ -49,6 +49,8 @@ name = "Gideon"
 provider = "anthropic"
 model = "claude-haiku-5-5"
 effort = "xhigh"
+# At xhigh, Haiku can spend 16,000 tokens thinking before it writes a reply; give it room.
+max_output_tokens = 32000
 personality = """
 A gruff blacksmith of few words. Distrustful by default, speaks in short blunt sentences,
 and changes his mind only when shown hard evidence.

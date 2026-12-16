@@ -122,17 +122,30 @@ class ChoiceRequest:
 
 @dataclass(frozen=True)
 class SpeechRequest:
-    round: int  # 1-based
+    round: int  # 1-based; 0 for the post-game debrief
     rounds: int
     prompt: str
     max_chars: int
+    kind: str = "discussion"  # discussion | debrief (after the game; empty reply = pass)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"round": self.round, "rounds": self.rounds, "prompt": self.prompt, "max_chars": self.max_chars}
+        return {
+            "round": self.round,
+            "rounds": self.rounds,
+            "prompt": self.prompt,
+            "max_chars": self.max_chars,
+            "kind": self.kind,
+        }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> SpeechRequest:
-        return cls(int(d["round"]), int(d["rounds"]), str(d["prompt"]), int(d["max_chars"]))
+        return cls(
+            int(d["round"]),
+            int(d["rounds"]),
+            str(d["prompt"]),
+            int(d["max_chars"]),
+            str(d.get("kind", "discussion")),
+        )
 
 
 @dataclass

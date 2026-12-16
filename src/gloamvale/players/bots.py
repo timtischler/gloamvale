@@ -34,6 +34,8 @@ class RandomBot(Player):
         return Reply(self.rng.choice(request.options).id)
 
     async def speak(self, request: SpeechRequest) -> Reply:
+        if request.kind == "debrief":
+            return Reply("")  # bots pass after the game
         if self._claim is None:
             if self.role is not None and TEAM[self.role] is Team.VILLAGE:
                 self._claim = self.role.label

@@ -1,7 +1,8 @@
 # Gloamvale
 
 A one-night hidden-role deduction game. A deterministic moderator runs the game; the
-players are LLM agents (OpenAI, xAI Grok, Anthropic, Nous Research), bots, or later humans.
+players are LLM agents (OpenAI, xAI Grok, Anthropic, Nous Research), bots, people at the
+console, or people joining over the network.
 
 - **Rules:** [RULES.md](RULES.md), the source of truth for the engine.
 - **Engine:** [src/gloamvale/moderator.py](src/gloamvale/moderator.py), with
@@ -15,7 +16,7 @@ Install [uv](https://docs.astral.sh/uv/), then:
 
 ```powershell
 uv sync
-uv run pytest -q                              # 358 tests, no network
+uv run pytest -q                              # the full suite, no network
 uv run gloamvale bots 6 --seed 1              # random bots, no LLMs
 uv run gloamvale play configs/mock.toml       # LLM agent pipeline with an offline mock model
 ```
@@ -44,10 +45,29 @@ at once and names the player. A refusal or a garbled reply gets a moderator fall
 instead, and the game goes on.
 
 The console shows the game as a spectator would: public events, each player's private
-night information, and each agent's private reasoning. Use `--no-spoilers` to see only
+night information, and each agent's private notes. Use `--no-spoilers` to see only
 the public table. Each game writes `runs/<time>-seed<seed>/` with `transcript.md`,
 `events.jsonl`, `result.json` and `agents/<name>.jsonl`. The agent files hold every raw
 model reply, retry and token count.
+
+## After the game: the debrief
+
+When the votes are in and every card is revealed, each player gets the full picture (all
+cards, what happened in the night, the votes) and gives their take in seat order, so later
+players can answer earlier ones. Agents always speak; bots pass; a person may add a line
+or press Enter to skip. The takes go into the transcript under "After the game".
+
+- Turn it off with `--no-debrief`, or `debrief = false` under `[game]`.
+  `max_debrief_chars` (default 800) caps each take.
+- For a game saved without a debrief (an older game, or one played with `--no-debrief`),
+  run it afterward. Each agent is rebuilt with exactly what its seat saw, plus its notes:
+
+```powershell
+uv run gloamvale debrief latest                                  # the newest game in runs/
+uv run gloamvale debrief runs/<folder> --config configs/anthropic.toml
+```
+
+  `--config` defaults to the config saved with the run. Seats not in the config pass.
 
 ## Playing yourself
 
@@ -71,6 +91,25 @@ At a prompt, choose an option by number (or type its name). When it's your turn 
 speak, type a line, or press Enter to stay quiet. At any prompt, `?` shows a recap of
 what you know, and `/log` shows everything said so far. The full spectator transcript
 is still written to `runs/` for after the game.
+
+`decision_timeout_seconds` in the config (600 in the examples) limits how long any player
+may take per decision; when it runs out, the moderator picks for them. Override it with
+`--decision-timeout SECONDS`, or `--decision-timeout 0` for no limit.
+
+### Playing through Claude, away from the computer
+
+If you are on another device and can't see a terminal (for example, Claude Code's
+desktop app followed from your phone), Claude can run the game in the background and
+relay your seat through chat with [scripts/chat_relay.py](scripts/chat_relay.py):
+
+```powershell
+python scripts/chat_relay.py start      # default: configs/anthropic.toml --human You --decision-timeout 0
+python scripts/chat_relay.py show       # what your seat sees, up to the next prompt
+python scripts/chat_relay.py answer "1" # your choice or your words; "" stays quiet or skips
+```
+
+`start` runs until the game ends, so start it in the background. Any `play` options can
+follow `start`. State lives in `runs/.relay/`.
 
 ## Multiplayer over the network
 
@@ -98,9 +137,9 @@ uv run gloamvale join ws://192.168.1.20:8765 --name Sam --code 3fa9c1
 - **Dropped connections:** if a connection drops, the client keeps retrying. Running
   `join` again also works. On reconnect, the client gets the events it missed and any
   question still waiting for an answer.
-- **Decision timeout:** `decision_timeout_seconds` (600 in the example configs) bounds
-  how long anyone can stall. When it runs out, the moderator picks for that player and
-  their prompt is closed.
+- **Decision timeout:** `decision_timeout_seconds` (600 in the example configs), or
+  `--decision-timeout`, bounds how long anyone can stall. When it runs out, the moderator
+  picks for that player and their prompt is closed.
 - **Network:** by default the host listens on `127.0.0.1`, this computer only. Use
   `--bind 0.0.0.0` for your network; Windows may ask to allow it through the firewall.
   Traffic is plain `ws://`, so play on a trusted network or VPN. Use a tunnel with TLS
@@ -132,7 +171,10 @@ personality = "A playful traveling bard who loves a bold story..."
 | anthropic | `output_config.effort` (Messages API) | low, medium, high, xhigh, max |
 | nous | Hermes thinking system prompt (`https://inference-api.nousresearch.com/v1`) | none = off; low, medium, high = on |
 
-Leave `effort` out, or set it to `"default"`, to send nothing. Optional
+Leave `effort` out, or set it to `"default"`, to send nothing. A player can also set
+`max_output_tokens` (default 16,000 for OpenAI, xAI and Anthropic). Thinking counts
+against it, so a model at high effort may need more: if it runs out before writing a
+reply, the log says so and the moderator falls back for that turn. Optional
 `[providers.<name>]` tables override `api_key_env`, `base_url`, `max_output_tokens`,
 `timeout_seconds`, `max_retries` and `extra_body` for every player on that provider.
 `type = "random"` seats a non-LLM bot.
@@ -168,8 +210,10 @@ Moderator (deterministic, seeded)
 - **Private information stays private.** Each player receives only public events and its
   own private ones. Spectator-only facts (the deal, card moves, agent thoughts) go to
   listeners and logs.
-- **Thoughts carry over.** Each reply includes private `thoughts`. The agent keeps them as
-  notes for later turns, so a bluff stays consistent.
+- **Notes carry over.** Each reply includes a one-line private `note` (claim, plan or
+  main suspect). The agent keeps its notes for later turns, so a bluff stays consistent.
+  The prompt never asks for reasoning: asking for it triggered refusals on Anthropic
+  models. Spectators get the API's own thinking summary instead, in `agents/<name>.jsonl`.
 
 ## Next steps
 

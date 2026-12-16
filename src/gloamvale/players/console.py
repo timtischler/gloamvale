@@ -124,7 +124,7 @@ class ConsolePlayer(Player):
         kind = event.kind
         if mine:
             self.private.append(event.text if kind != "deal" else f"You were dealt the {event.data['role'].capitalize()}.")
-        elif kind == "speech":
+        elif kind in ("speech", "debrief"):
             self.public.append(f"{event.data['speaker']}: {event.data['said']}")
         elif kind not in ("call", "turn"):
             self.public.append(event.text)
@@ -154,9 +154,12 @@ class ConsolePlayer(Player):
         elif kind == "turn":
             if event.data.get("speaker") != self.name:
                 self.out(self.s("2", f"  ({event.data['speaker']} is thinking...)"))
-        elif kind == "speech":
+        elif kind in ("speech", "debrief"):
             who = "You" if event.data["speaker"] == self.name else event.data["speaker"]
             self.out(self.s("1;36", f"{who}: ") + event.data["said"])
+        elif kind == "debrief_start":
+            self.header("AFTER THE GAME")
+            self.out(event.text)
         elif kind == "vote_call":
             self.header("VOTE")
             self.out(event.text)
@@ -229,10 +232,16 @@ class ConsolePlayer(Player):
 
     async def speak(self, request: SpeechRequest) -> Reply:
         self.out("")
-        self.out(self.s("1;33", f">> Your turn to speak (round {request.round} of {request.rounds})"))
-        self.out(request.prompt)
+        if request.kind == "debrief":
+            self.out(self.s("1;33", ">> Your take on the game (optional)"))
+            self.out("Everything is revealed. Anything to say to the table?")
+            prompt = "Say (Enter to skip): "
+        else:
+            self.out(self.s("1;33", f">> Your turn to speak (round {request.round} of {request.rounds})"))
+            self.out(request.prompt)
+            prompt = "Say (Enter to stay quiet, ? for recap): "
         while True:
-            line = await self.io.ask("Say (Enter to stay quiet, ? for recap): ")
+            line = await self.io.ask(prompt)
             if self._command(line):
                 continue
             text = " ".join(line.split())
