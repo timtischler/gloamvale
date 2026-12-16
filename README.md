@@ -1,0 +1,179 @@
+# Gloamvale
+
+A one-night hidden-role deduction game. A deterministic moderator runs the game; the
+players are LLM agents (OpenAI, xAI Grok, Anthropic, Nous Research), bots, or later humans.
+
+- **Rules:** [RULES.md](RULES.md), the source of truth for the engine.
+- **Engine:** [src/gloamvale/moderator.py](src/gloamvale/moderator.py), with
+  [resolution.py](src/gloamvale/resolution.py) for votes and win conditions.
+- **Agents:** [src/gloamvale/players/llm_agent.py](src/gloamvale/players/llm_agent.py) and
+  [src/gloamvale/llm/](src/gloamvale/llm/).
+
+## Quick start
+
+Install [uv](https://docs.astral.sh/uv/), then:
+
+```powershell
+uv sync
+uv run pytest -q                              # 358 tests, no network
+uv run gloamvale bots 6 --seed 1              # random bots, no LLMs
+uv run gloamvale play configs/mock.toml       # LLM agent pipeline with an offline mock model
+```
+
+To play with real models, put keys in the environment or in a `.env` file in this folder
+(it is git-ignored):
+
+```
+OPENAI_API_KEY=...
+XAI_API_KEY=...
+ANTHROPIC_API_KEY=...      # or run `ant auth login` instead
+NOUS_API_KEY=...
+```
+
+```powershell
+uv run gloamvale check configs/example.toml --ping   # one tiny request per player
+uv run gloamvale play configs/example.toml
+```
+
+[configs/anthropic.toml](configs/anthropic.toml) seats four Anthropic agents (Fable 5.2,
+Opus 5.5, Sonnet 5.5 and Haiku 5.5, each at a different effort) and needs only
+`ANTHROPIC_API_KEY`.
+
+A credential, unknown-model or invalid-request error (HTTP 400/401/403/404) stops the game
+at once and names the player. A refusal or a garbled reply gets a moderator fallback
+instead, and the game goes on.
+
+The console shows the game as a spectator would: public events, each player's private
+night information, and each agent's private reasoning. Use `--no-spoilers` to see only
+the public table. Each game writes `runs/<time>-seed<seed>/` with `transcript.md`,
+`events.jsonl`, `result.json` and `agents/<name>.jsonl`. The agent files hold every raw
+model reply, retry and token count.
+
+## Playing yourself
+
+Add `--human NAME` to any `play` command. If a seat already has that name, you take it
+over; otherwise you join as an extra seat. With the recommended deck, the deck grows to
+fit the extra player.
+
+```powershell
+uv run gloamvale play configs/anthropic.toml --human Tim   # you plus the four Claude agents
+uv run gloamvale play configs/mock.toml --human Pip        # offline practice, replaces the bot
+```
+
+A config can also seat you directly with `type = "human"`. Only one human can play at a
+console.
+
+When you play, the console shows only what your seat may see: public events, your card,
+and your own night results. The spectator view, the agents' notes and the night role
+calls are hidden until the reveal. You are woken only when your role acts.
+
+At a prompt, choose an option by number (or type its name). When it's your turn to
+speak, type a line, or press Enter to stay quiet. At any prompt, `?` shows a recap of
+what you know, and `/log` shows everything said so far. The full spectator transcript
+is still written to `runs/` for after the game.
+
+## Multiplayer over the network
+
+One computer hosts: it runs the moderator and the AI seats (so only the host needs API
+keys). Each remote person joins from their own terminal. Everyone needs this project
+installed (`uv sync`).
+
+```powershell
+# Host: two remote seats plus the four Claude agents, open to your local network
+uv run gloamvale host configs/anthropic.toml --remote Sam --remote Alex --bind 0.0.0.0
+```
+
+The host prints a game code and the exact `join` command for each seat:
+
+```powershell
+uv run gloamvale join ws://192.168.1.20:8765 --name Sam --code 3fa9c1
+```
+
+- **Seats:** `--remote NAME` takes over a config seat with that name or adds a new one.
+  A config can also declare `type = "remote"` seats. The host can play too, with
+  `--human NAME`. The game starts once every remote seat is filled.
+- **Privacy:** each client receives only public events and its own private ones. The
+  same rule applies to the AI seats. The host console shows public events only, unless
+  you pass `--spoilers`.
+- **Dropped connections:** if a connection drops, the client keeps retrying. Running
+  `join` again also works. On reconnect, the client gets the events it missed and any
+  question still waiting for an answer.
+- **Decision timeout:** `decision_timeout_seconds` (600 in the example configs) bounds
+  how long anyone can stall. When it runs out, the moderator picks for that player and
+  their prompt is closed.
+- **Network:** by default the host listens on `127.0.0.1`, this computer only. Use
+  `--bind 0.0.0.0` for your network; Windows may ask to allow it through the firewall.
+  Traffic is plain `ws://`, so play on a trusted network or VPN. Use a tunnel with TLS
+  for the internet.
+
+The wire protocol is a handful of JSON messages, documented at the top of
+[src/gloamvale/net/server.py](src/gloamvale/net/server.py).
+
+## Configuring players
+
+Each `[[players]]` entry has its own provider, model, effort and personality. See
+[configs/example.toml](configs/example.toml).
+
+```toml
+[[players]]
+name = "Wren"
+provider = "xai"          # openai | xai (alias grok) | anthropic | nous | mock
+model = "grok-4.7"
+effort = "high"
+personality = "A playful traveling bard who loves a bold story..."
+```
+
+`effort` uses each provider's own words and is sent like this:
+
+| Provider | Sent as | Values |
+|---|---|---|
+| openai | `reasoning_effort` (Chat Completions) | none, low, medium, high, xhigh (depends on model) |
+| xai | `reasoning_effort` (Chat Completions, `https://api.x.ai/v1`) | low, medium, high, xhigh; grok-4.3: none, low, medium |
+| anthropic | `output_config.effort` (Messages API) | low, medium, high, xhigh, max |
+| nous | Hermes thinking system prompt (`https://inference-api.nousresearch.com/v1`) | none = off; low, medium, high = on |
+
+Leave `effort` out, or set it to `"default"`, to send nothing. Optional
+`[providers.<name>]` tables override `api_key_env`, `base_url`, `max_output_tokens`,
+`timeout_seconds`, `max_retries` and `extra_body` for every player on that provider.
+`type = "random"` seats a non-LLM bot.
+
+On Anthropic models that support it (Opus 5.5, Sonnet 5.5, Fable 5.x), the client turns on
+server-side refusal fallbacks (`fallbacks: "default"`). If a model declines, the request is
+retried on a fallback model inside the same call. Set `refusal_fallbacks = false` on a player
+to turn this off.
+
+## How it fits together
+
+```
+Moderator (deterministic, seeded)
+  ├─ observe(event)        public events to everyone, private events to one player
+  ├─ choose(ChoiceRequest) every legal option is listed; the player returns an option id
+  └─ speak(SpeechRequest)  free text, trimmed to max_speech_chars
+        │
+        ├─ LLMAgent     personality + LLM client; rebuilds one prompt per decision and
+        │               asks for a single JSON object; retries once on a bad reply
+        ├─ ConsolePlayer   a person at this terminal; renders only its own seat's events
+        ├─ RemotePlayer    a seat held over WebSocket by `gloamvale join`, which
+        │                  renders through its own ConsolePlayer
+        └─ RandomBot / ScriptedPlayer   simulations and tests
+```
+
+- **Same inputs, same game.** The moderator draws randomness from two seeded streams: one
+  for the deal and speaking order, one for fallbacks. With the same seed and the same
+  answers, a game replays exactly.
+- **No illegal moves.** The moderator lists every legal option, so no player can make an
+  illegal move. A player that errors, times out or answers off the list gets a logged
+  fallback: optional actions are skipped, required ones and votes are random. A broken
+  model never crashes a game.
+- **Private information stays private.** Each player receives only public events and its
+  own private ones. Spectator-only facts (the deal, card moves, agent thoughts) go to
+  listeners and logs.
+- **Thoughts carry over.** Each reply includes private `thoughts`. The agent keeps them as
+  notes for later turns, so a bluff stays consistent.
+
+## Next steps
+
+- **Browser client:** a small web page that speaks the same WebSocket protocol, so
+  joining needs no install.
+- **Night pacing:** a human can still guess a little from how long the night takes. A
+  fixed pause per role call would close that leak.

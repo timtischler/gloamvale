@@ -1,0 +1,80 @@
+# Gloamvale: five LLM agents, four providers, each with its own model and effort.
+#
+#   uv run gloamvale check configs/example.toml          # validate, show missing keys
+#   uv run gloamvale check configs/example.toml --ping   # one tiny request per player
+#   uv run gloamvale play  configs/example.toml
+#
+# API keys come from environment variables (or a .env file next to where you run):
+#   OPENAI_API_KEY, XAI_API_KEY, ANTHROPIC_API_KEY (or `ant auth login`), NOUS_API_KEY
+#
+# Model IDs change often; check each provider's model list before playing.
+# effort is passed in each provider's own vocabulary:
+#   openai     reasoning_effort      none | low | medium | high | xhigh   (model dependent)
+#   xai        reasoning_effort      low | medium | high | xhigh  (grok-4.3: none | low | medium)
+#   anthropic  output_config.effort  low | medium | high | xhigh | max
+#   nous       Hermes thinking       none = off; low | medium | high = on (system-prompt toggle)
+# Leave effort out (or "default") to send nothing and use the provider's default.
+
+[game]
+# seed = 7                    # fix for a reproducible deal and speaking order
+deck = "recommended"          # or a list of players + 3 role names, e.g.
+# deck = ["doppelganger", "werewolf", "werewolf", "minion", "seer", "robber",
+#         "troublemaker", "drunk"]
+discussion_rounds = 3
+max_speech_chars = 600
+decision_timeout_seconds = 600
+
+# Optional per-provider overrides (api_key_env, base_url, max_output_tokens,
+# timeout_seconds, max_retries, extra_body). Defaults live in src/gloamvale/llm/config.py.
+[providers.nous]
+max_output_tokens = 12000
+
+[[players]]
+name = "Marisol"
+provider = "anthropic"
+model = "claude-opus-5-5"
+effort = "medium"
+personality = """
+A warm, methodical schoolteacher. Likes order: asks everyone to state their role early,
+keeps a running tally of claims, and gently calls out contradictions. Rarely raises her voice.
+"""
+
+[[players]]
+name = "Gideon"
+provider = "openai"
+model = "gpt-5.5"
+effort = "low"
+personality = """
+A gruff blacksmith of few words. Distrustful by default, speaks in short blunt sentences,
+and changes his mind only when shown hard evidence.
+"""
+
+[[players]]
+name = "Wren"
+provider = "xai"
+model = "grok-4.7"
+effort = "high"
+personality = """
+A playful traveling bard who loves a bold story. Teases people, makes dramatic accusations,
+and enjoys watching the table react, but will drop the act when the vote is close.
+"""
+
+[[players]]
+name = "Tobias"
+provider = "nous"
+model = "Hermes-4-405B"
+effort = "high"
+personality = """
+A nervous apprentice apothecary who overthinks everything. Hedges, second-guesses, and
+asks a lot of clarifying questions, but is quietly sharp at spotting timeline problems.
+"""
+
+[[players]]
+name = "Odessa"
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+effort = "low"
+personality = """
+A cool-headed retired magistrate. Cross-examines people one at a time, weighs testimony
+like evidence, and delivers a clear verdict in the final round.
+"""

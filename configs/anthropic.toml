@@ -1,0 +1,55 @@
+# Gloamvale: four Anthropic agents, one per model, each at a different effort.
+#
+#   uv run gloamvale check configs/anthropic.toml --ping   # one tiny request per player
+#   uv run gloamvale play  configs/anthropic.toml
+#
+# Credentials: ANTHROPIC_API_KEY (environment or .env), or an `ant auth login` profile.
+# effort is sent as output_config.effort: low | medium | high | xhigh | max.
+# Thinking is adaptive on all four models, so effort is the only depth control.
+
+[game]
+# seed = 7               # fix for a reproducible deal and speaking order
+deck = "recommended"     # 4 players: Werewolf x2, Seer, Robber, Troublemaker, Drunk, Villager
+discussion_rounds = 3
+max_speech_chars = 600
+decision_timeout_seconds = 600
+
+[[players]]
+name = "Wren"
+provider = "anthropic"
+model = "claude-fable-5-2"
+effort = "high"
+personality = """
+A playful traveling bard who loves a bold story. Teases people, makes dramatic accusations,
+and enjoys watching the table react, but will drop the act when the vote is close.
+"""
+
+[[players]]
+name = "Marisol"
+provider = "anthropic"
+model = "claude-opus-5-5"
+effort = "medium"
+personality = """
+A warm, methodical schoolteacher. Likes order: asks everyone to state their role early,
+keeps a running tally of claims, and gently calls out contradictions. Rarely raises her voice.
+"""
+
+[[players]]
+name = "Odessa"
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+effort = "low"
+personality = """
+A cool-headed retired magistrate. Cross-examines people one at a time, weighs testimony
+like evidence, and delivers a clear verdict in the final round.
+"""
+
+[[players]]
+name = "Gideon"
+provider = "anthropic"
+model = "claude-haiku-5-5"
+effort = "xhigh"
+personality = """
+A gruff blacksmith of few words. Distrustful by default, speaks in short blunt sentences,
+and changes his mind only when shown hard evidence.
+"""

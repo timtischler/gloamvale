@@ -1,0 +1,44 @@
+# Offline game: every player uses the local mock model, so no keys or network are needed.
+# It exercises the full agent pipeline (prompts, JSON parsing, retries, fallbacks).
+#
+#   uv run gloamvale play configs/mock.toml --seed 3
+
+[game]
+seed = 3
+deck = ["doppelganger", "werewolf", "werewolf", "minion", "seer", "robber",
+        "troublemaker", "drunk", "insomniac"]
+discussion_rounds = 2
+
+[[players]]
+name = "Marisol"
+provider = "mock"
+model = "mock"
+personality = "Warm and methodical."
+
+[[players]]
+name = "Gideon"
+provider = "mock"
+model = "mock-flaky"   # every other reply is unusable: exercises the agent's retry
+personality = "Gruff and blunt."
+
+[[players]]
+name = "Wren"
+provider = "mock"
+model = "mock"
+personality = "Playful and dramatic."
+
+[[players]]
+name = "Tobias"
+provider = "mock"
+model = "mock"
+personality = "Nervous and careful."
+
+[[players]]
+name = "Odessa"
+provider = "mock"
+model = "mock"
+personality = "Cool-headed and logical."
+
+[[players]]
+name = "Pip"
+type = "random"        # a non-LLM bot can sit at the same table

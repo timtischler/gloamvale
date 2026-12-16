@@ -1,0 +1,25 @@
+[project]
+name = "gloamvale"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "timtischler", email = "66920883+timtischler@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.21.0",
+    "openai>=3.70.0",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+gloamvale = "gloamvale:main"
+
+[build-system]
+requires = ["uv_build>=0.9.28,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
