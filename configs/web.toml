@@ -1,0 +1,84 @@
+# The AI menu for `gloamvale web`: which models a room's host can seat, at which efforts.
+#
+#   uv run gloamvale web                        # uses this file
+#   uv run gloamvale web --models my-menu.toml  # or your own
+#
+# Each [[models]] entry takes the same settings as a player in a game config (provider,
+# model, max_output_tokens, base_url, ...), plus:
+#   id          short name used by the site (letters, digits, - and _)
+#   label       what hosts see in the menu
+#   efforts     the efforts hosts may pick, in the provider's own vocabulary; [] = none
+#   effort      the effort a new AI seat starts with
+# A model whose API key is missing is shown but cannot be picked.
+# Keys come from the environment or a .env file in the folder you run from.
+
+[web]
+default_model = "sonnet"    # new AI seats start with this model
+takeover_model = "sonnet"   # plays a seat when the host kicks someone mid-game
+
+[[models]]
+id = "opus"
+label = "Claude Opus 5.5"
+provider = "anthropic"
+model = "claude-opus-5-5"
+efforts = ["low", "medium", "high", "xhigh", "max"]
+effort = "medium"
+
+[[models]]
+id = "sonnet"
+label = "Claude Sonnet 5.5"
+provider = "anthropic"
+model = "claude-sonnet-5-5"
+efforts = ["low", "medium", "high", "xhigh", "max"]
+effort = "low"
+
+[[models]]
+id = "haiku"
+label = "Claude Haiku 5.5"
+provider = "anthropic"
+model = "claude-haiku-5-5"
+efforts = ["low", "medium", "high", "xhigh", "max"]
+effort = "medium"
+# At xhigh, Haiku can spend 16,000 tokens thinking before it writes a reply; give it room.
+max_output_tokens = 32000
+
+[[models]]
+id = "fable"
+label = "Claude Fable 5.2"
+provider = "anthropic"
+model = "claude-fable-5-2"
+efforts = ["low", "medium", "high", "xhigh", "max"]
+effort = "high"
+
+[[models]]
+id = "practice"
+label = "Practice AI (offline, free)"
+provider = "mock"
+model = "mock"
+efforts = []
+
+# More providers, if you have their keys:
+#
+# [[models]]
+# id = "gpt"
+# label = "GPT-5.5"
+# provider = "openai"
+# model = "gpt-5.5"
+# efforts = ["none", "low", "medium", "high", "xhigh"]
+# effort = "low"
+#
+# [[models]]
+# id = "grok"
+# label = "Grok 4.7"
+# provider = "xai"
+# model = "grok-4.7"
+# efforts = ["low", "medium", "high", "xhigh"]
+# effort = "high"
+#
+# [[models]]
+# id = "hermes"
+# label = "Hermes 4 405B"
+# provider = "nous"
+# model = "Hermes-4-405B"
+# efforts = ["none", "low", "medium", "high"]
+# effort = "high"

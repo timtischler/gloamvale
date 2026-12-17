@@ -21,6 +21,12 @@ implements. How to run and configure everything is in [README.md](README.md) and
   returned an empty reply, so its seat in `configs/anthropic.toml` sets 32,000.
 - Tests that count exact remote decisions or cancels pass `debrief=False`, since the
   post-game debrief adds one speech request per seat.
+- **Web site** (`gloamvale web`, [src/gloamvale/web/](src/gloamvale/web/)): `lobby.py` holds
+  the rules and state with no networking, `server.py` the WebSocket and games, `static/`
+  a plain-JavaScript page with no build step. All text from people or models goes into
+  the page as text, never HTML. To try it in a browser without spending API credits,
+  run it with `--models` pointing at a copy of `configs/web.toml` whose `default_model`
+  and `takeover_model` are `practice`, and seat only Practice AIs.
 - `.env` (API keys) and `runs/` (game logs) are git-ignored. Read neither key values nor
   credential stores; `gloamvale check CONFIG --ping` is the way to test credentials.
 

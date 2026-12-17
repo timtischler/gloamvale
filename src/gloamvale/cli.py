@@ -7,6 +7,7 @@
     gloamvale host configs/anthropic.toml --remote Sam --bind 0.0.0.0
     gloamvale join ws://HOST:8765 --name Sam --code CODE
     gloamvale debrief latest --config configs/anthropic.toml
+    gloamvale web [--bind 0.0.0.0] [--port 8000]
 """
 
 from __future__ import annotations
@@ -231,6 +232,38 @@ async def host_game(
     return result
 
 
+async def serve_web(models: Path, *, bind: str, port: int, out_root: Path | None) -> None:
+    from .web.catalog import load_catalog
+    from .web.server import WebServer
+
+    if models.is_file():
+        catalog = load_catalog(models)
+    else:
+        print(f"warning: {models} not found; only the offline practice AI is on the menu.", file=sys.stderr)
+        catalog = load_catalog(None)
+    print("AI menu:")
+    for choice in catalog.models:
+        missing = choice.missing_key()
+        note = f"  (unavailable: {missing} is not set)" if missing else ""
+        print(f"  {choice.label:<32} {choice.llm.provider}/{choice.llm.model}{note}")
+    server = WebServer(catalog, host=bind, port=port, runs_dir=out_root)
+    task = asyncio.create_task(server.run())
+    bound = asyncio.create_task(server.bound.wait())
+    await asyncio.wait({task, bound}, return_when=asyncio.FIRST_COMPLETED)
+    if task.done():
+        task.result()  # raises the bind error, e.g. port already in use
+    print(f"\nGloamvale is open at http://127.0.0.1:{server.port}" if bind in ("127.0.0.1", "localhost")
+          else f"\nGloamvale is listening on {bind}:{server.port}")
+    if bind in ("0.0.0.0", "::", ""):
+        lan = _lan_address()
+        if lan:
+            print(f"Others on your network open http://{lan}:{server.port}")
+    elif bind.startswith("127."):
+        print("(Only this computer can connect. Use --bind 0.0.0.0 to let others on your network join.)")
+    print("Press Ctrl+C to stop.")
+    await task
+
+
 async def ping(config: GameConfig) -> int:
     failures = 0
     for spec in config.players:
@@ -321,6 +354,16 @@ def main(argv: list[str] | None = None) -> None:
     p_join.add_argument("--name", required=True, help="your seat name, as the host set it")
     p_join.add_argument("--code", required=True, help="the game code the host shows")
     p_join.add_argument("--no-color", action="store_true")
+
+    p_web = sub.add_parser("web", help="run the web site: open rooms, fill seats with people or AIs, play")
+    p_web.add_argument(
+        "--models", type=Path, default=Path("configs/web.toml"),
+        help="the AI model menu hosts pick from (default: configs/web.toml)",
+    )
+    p_web.add_argument("--bind", default="127.0.0.1", help="address to listen on (0.0.0.0 for your network)")
+    p_web.add_argument("--port", type=int, default=8000)
+    p_web.add_argument("--out", type=Path, default=Path("runs"), help="log directory (default: runs)")
+    p_web.add_argument("--no-logs", action="store_true")
 
     p_debrief = sub.add_parser("debrief", help="ask the agents of a finished, saved game for their take")
     p_debrief.add_argument("run", help='a folder in runs/, or "latest"')
@@ -439,6 +482,15 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"  {agent.name:<10} {agent.llm_label:<45} calls {u.calls:>3}  "
                       f"in {u.input_tokens:>7}  out {u.output_tokens:>6}")
             print(f"Saved to {run_dir / 'transcript.md'} (and events.jsonl).")
+        elif args.command == "web":
+            asyncio.run(
+                serve_web(
+                    args.models,
+                    bind=args.bind,
+                    port=args.port,
+                    out_root=None if args.no_logs else args.out,
+                )
+            )
         elif args.command == "join":
             color_arg = None if not args.no_color else False
             sys.exit(asyncio.run(join_game(args.url, args.name, args.code, color=color_arg)))

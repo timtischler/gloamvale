@@ -111,6 +111,33 @@ python scripts/chat_relay.py answer "1" # your choice or your words; "" stays qu
 `start` runs until the game ends, so start it in the background. Any `play` options can
 follow `start`. State lives in `runs/.relay/`.
 
+## Play in the browser
+
+`gloamvale web` runs a small web site where people pick a name, open tables, and play
+each other and AIs, with nothing to install but a browser.
+
+```powershell
+uv run gloamvale web                    # http://127.0.0.1:8000, this computer only
+uv run gloamvale web --bind 0.0.0.0     # let others on your network join
+```
+
+- **Lobby:** anyone can open a table for 3 to 10 players, or join one from the list or
+  through an invite link (`/#/room/CODE`). The host fills empty seats with AIs, picks
+  each one's model, effort and personality, sets the discussion rounds, an optional
+  per-turn timer for people, the after-game takes and the roles. Everyone else presses
+  Ready; then the host starts. The host can kick people. Mid-game, an AI plays the
+  kicked person's seat from what that seat has seen so far.
+- **The game:** the same moderator as the command line. Each person gets their card
+  face up, a private "only you" line for each night result, and a chat-style table where
+  every player has their own color, names light up when mentioned, and messages that
+  mention you are marked. A reloaded page picks the game up where it was.
+- **The AI menu:** [configs/web.toml](configs/web.toml) lists the models hosts may seat,
+  with their efforts. A model whose API key is missing shows but can't be picked. The
+  offline Practice AI costs nothing and is good for trying the site out. AI seats run on
+  this computer's keys, so anyone who can reach the site can spend them: keep it on your
+  own network.
+- **Logs:** each finished game is written to `runs/` like a command-line game.
+
 ## Multiplayer over the network
 
 One computer hosts: it runs the moderator and the AI seats (so only the host needs API
@@ -197,6 +224,8 @@ Moderator (deterministic, seeded)
         ├─ ConsolePlayer   a person at this terminal; renders only its own seat's events
         ├─ RemotePlayer    a seat held over WebSocket by `gloamvale join`, which
         │                  renders through its own ConsolePlayer
+        ├─ WebSeat         a person's seat on the web site (src/gloamvale/web/); can be
+        │                  handed to an LLMAgent mid-game
         └─ RandomBot / ScriptedPlayer   simulations and tests
 ```
 
@@ -217,7 +246,5 @@ Moderator (deterministic, seeded)
 
 ## Next steps
 
-- **Browser client:** a small web page that speaks the same WebSocket protocol, so
-  joining needs no install.
 - **Night pacing:** a human can still guess a little from how long the night takes. A
   fixed pause per role call would close that leak.
