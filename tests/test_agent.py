@@ -7,6 +7,7 @@ import pytest
 from gloamvale.llm.clients import (
     AnthropicClient,
     LLMClient,
+    LLMError,
     LLMFatalError,
     LLMRefusal,
     LLMResponse,
@@ -188,11 +189,11 @@ def test_missing_key_is_a_config_error(monkeypatch):
 
 
 class FakeAnthropicResponse:
-    def __init__(self, stop_reason="end_turn"):
+    def __init__(self, stop_reason="end_turn", text='{"choice": "skip"}'):
         self.stop_reason = stop_reason
         self.stop_details = None
         self.model = "claude-opus-5-5"
-        self.content = [type("B", (), {"type": "text", "text": '{"choice": "skip"}'})()]
+        self.content = [type("B", (), {"type": "text", "text": text})()] if text else []
         self.usage = type("U", (), {"input_tokens": 10, "output_tokens": 5})()
 
 
@@ -233,6 +234,17 @@ def test_anthropic_older_model_skips_fallbacks_and_refusal_raises(keys):
     with pytest.raises(LLMRefusal):
         asyncio.run(client.complete("S", "U"))
     assert "fallbacks" not in seen and "output_config" not in seen
+
+
+def test_anthropic_says_when_thinking_used_up_the_output_limit(keys):
+    client = AnthropicClient(build_llm_config({"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "xhigh"}))
+
+    async def create(**kwargs):
+        return FakeAnthropicResponse(stop_reason="max_tokens", text="")
+
+    client.client.messages.create = create
+    with pytest.raises(LLMError, match="output tokens thinking"):
+        asyncio.run(client.complete("S", "U"))
 
 
 def test_anthropic_rejects_unknown_effort(keys):

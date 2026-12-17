@@ -104,6 +104,7 @@ def test_unanswered_questions_time_out_and_are_cancelled():
             discussion_rounds=1,
             seed=1,
             decision_timeout=0.3,
+            debrief=False,  # this test counts in-game decisions only
         )
         server, task, url = await start(players, settings)
         seen = await raw_bot(url, "Ann", answer=False)

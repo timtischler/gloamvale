@@ -170,6 +170,11 @@ class OpenAICompatibleClient(LLMClient):
         if getattr(message, "refusal", None):
             raise LLMRefusal(str(message.refusal))
         text, think = split_think_tags(message.content or "")
+        if not text and choice.finish_reason == "length":
+            raise LLMError(
+                "used all its output tokens before writing a reply; lower this player's "
+                "effort or raise max_output_tokens"
+            )
         reasoning = getattr(message, "reasoning_content", None) or think
         usage = resp.usage
         return LLMResponse(
@@ -246,6 +251,11 @@ class AnthropicClient(LLMClient):
             category = getattr(details, "category", None) if details else None
             raise LLMRefusal(f"refused (category: {category})")
         text = "".join(b.text for b in resp.content if b.type == "text")
+        if not text.strip() and resp.stop_reason == "max_tokens":
+            raise LLMError(
+                f"used all {kwargs['max_tokens']} output tokens thinking, before writing a reply; "
+                "lower this player's effort or raise max_output_tokens"
+            )
         thinking = "\n".join(
             b.thinking for b in resp.content if b.type == "thinking" and getattr(b, "thinking", "")
         )

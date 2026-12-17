@@ -6,6 +6,8 @@
     gloamvale check configs/example.toml [--ping]
     gloamvale host configs/anthropic.toml --remote Sam --bind 0.0.0.0
     gloamvale join ws://HOST:8765 --name Sam --code CODE
+    gloamvale debrief latest --config configs/anthropic.toml
+    gloamvale web [--bind 0.0.0.0] [--port 8000]
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from .gameconfig import (
 )
 from .net.client import join_game
 from .net.server import GameServer, new_game_code
+from .postgame import debrief_saved_run, latest_run
 from .llm.clients import make_client
 from .llm.config import ConfigError
 from .moderator import GameResult, GameSettings, Moderator
@@ -60,13 +63,14 @@ def console_listener(spoilers: bool, color: bool) -> Callable[[Event], None]:
         "day_start": "=== DAY ===",
         "vote_call": "=== VOTE ===",
         "deaths": "=== RESULT ===",
+        "debrief_start": "=== AFTER THE GAME ===",
     }
 
     def on_event(e: Event) -> None:
         if e.kind in headers:
             print("\n" + s("1", headers[e.kind]))
         if e.audience == PUBLIC:
-            if e.kind == "speech":
+            if e.kind in ("speech", "debrief"):
                 print(s("1;36", f"{e.data['speaker']}: ") + e.data["said"])
             elif e.kind == "call":
                 print(s("2", e.text))
@@ -91,13 +95,21 @@ def console_listener(spoilers: bool, color: bool) -> Callable[[Event], None]:
     return on_event
 
 
-def write_run(out_dir: Path, result: GameResult, players: list, config_desc: list[str]) -> None:
+def write_run(
+    out_dir: Path,
+    result: GameResult,
+    players: list,
+    config_desc: list[str],
+    config_path: Path | None = None,
+) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     with (out_dir / "events.jsonl").open("w", encoding="utf-8") as fh:
         for e in result.events:
             fh.write(json.dumps(e.to_dict(), ensure_ascii=False) + "\n")
     summary = result.to_dict()
     summary["players_config"] = config_desc
+    if config_path is not None:
+        summary["config"] = str(config_path)
     (out_dir / "result.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
     lines = [f"# Gloamvale game (seed {result.seed})", "", "## Players", ""]
@@ -168,7 +180,7 @@ def finish_run(
     if out_root is not None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         out_dir = out_root / f"{stamp}-seed{result.seed}"
-        write_run(out_dir, result, players, [s.describe() for s in config.players])
+        write_run(out_dir, result, players, [s.describe() for s in config.players], config.source)
         print(f"Logs written to {out_dir}")
 
 
@@ -220,6 +232,38 @@ async def host_game(
     return result
 
 
+async def serve_web(models: Path, *, bind: str, port: int, out_root: Path | None) -> None:
+    from .web.catalog import load_catalog
+    from .web.server import WebServer
+
+    if models.is_file():
+        catalog = load_catalog(models)
+    else:
+        print(f"warning: {models} not found; only the offline practice AI is on the menu.", file=sys.stderr)
+        catalog = load_catalog(None)
+    print("AI menu:")
+    for choice in catalog.models:
+        missing = choice.missing_key()
+        note = f"  (unavailable: {missing} is not set)" if missing else ""
+        print(f"  {choice.label:<32} {choice.llm.provider}/{choice.llm.model}{note}")
+    server = WebServer(catalog, host=bind, port=port, runs_dir=out_root)
+    task = asyncio.create_task(server.run())
+    bound = asyncio.create_task(server.bound.wait())
+    await asyncio.wait({task, bound}, return_when=asyncio.FIRST_COMPLETED)
+    if task.done():
+        task.result()  # raises the bind error, e.g. port already in use
+    print(f"\nGloamvale is open at http://127.0.0.1:{server.port}" if bind in ("127.0.0.1", "localhost")
+          else f"\nGloamvale is listening on {bind}:{server.port}")
+    if bind in ("0.0.0.0", "::", ""):
+        lan = _lan_address()
+        if lan:
+            print(f"Others on your network open http://{lan}:{server.port}")
+    elif bind.startswith("127."):
+        print("(Only this computer can connect. Use --bind 0.0.0.0 to let others on your network join.)")
+    print("Press Ctrl+C to stop.")
+    await task
+
+
 async def ping(config: GameConfig) -> int:
     failures = 0
     for spec in config.players:
@@ -266,6 +310,11 @@ def main(argv: list[str] | None = None) -> None:
         metavar="NAME",
         help="play yourself: take over the seat with this name, or add a new seat",
     )
+    p_play.add_argument("--no-debrief", action="store_true", help="skip the players' takes after the game")
+    p_play.add_argument(
+        "--decision-timeout", type=float, metavar="SECONDS",
+        help="seconds a player may take per decision; 0 means no limit (overrides the config)",
+    )
 
     p_bots = sub.add_parser("bots", help="play a game with random bots (no LLMs)")
     p_bots.add_argument("players", type=int)
@@ -285,6 +334,11 @@ def main(argv: list[str] | None = None) -> None:
         help="a seat for a remote player (repeatable); takes over a seat with that name or adds one",
     )
     p_host.add_argument("--human", metavar="NAME", help="also play yourself at this console")
+    p_host.add_argument("--no-debrief", action="store_true", help="skip the players' takes after the game")
+    p_host.add_argument(
+        "--decision-timeout", type=float, metavar="SECONDS",
+        help="seconds a player may take per decision; 0 means no limit (overrides the config)",
+    )
     p_host.add_argument("--bind", default="127.0.0.1", help="address to listen on (0.0.0.0 for your network)")
     p_host.add_argument("--port", type=int, default=8765)
     p_host.add_argument("--code", help="game code players must give (default: random)")
@@ -301,6 +355,23 @@ def main(argv: list[str] | None = None) -> None:
     p_join.add_argument("--code", required=True, help="the game code the host shows")
     p_join.add_argument("--no-color", action="store_true")
 
+    p_web = sub.add_parser("web", help="run the web site: open rooms, fill seats with people or AIs, play")
+    p_web.add_argument(
+        "--models", type=Path, default=Path("configs/web.toml"),
+        help="the AI model menu hosts pick from (default: configs/web.toml)",
+    )
+    p_web.add_argument("--bind", default="127.0.0.1", help="address to listen on (0.0.0.0 for your network)")
+    p_web.add_argument("--port", type=int, default=8000)
+    p_web.add_argument("--out", type=Path, default=Path("runs"), help="log directory (default: runs)")
+    p_web.add_argument("--no-logs", action="store_true")
+
+    p_debrief = sub.add_parser("debrief", help="ask the agents of a finished, saved game for their take")
+    p_debrief.add_argument("run", help='a folder in runs/, or "latest"')
+    p_debrief.add_argument("--config", type=Path, help="the game's config (default: the one saved with the run)")
+    p_debrief.add_argument("--runs", type=Path, default=Path("runs"), help="where saved games live")
+    p_debrief.add_argument("--no-human", action="store_true", help="don't ask a human seat for a take")
+    p_debrief.add_argument("--no-color", action="store_true")
+
     args = parser.parse_args(argv)
     load_dotenv()
     color = sys.stdout.isatty() and not getattr(args, "no_color", False)
@@ -315,6 +386,12 @@ def main(argv: list[str] | None = None) -> None:
                 settings = replace(settings, seed=args.seed)
             if args.rounds is not None:
                 settings = replace(settings, discussion_rounds=args.rounds)
+            if args.no_debrief:
+                settings = replace(settings, debrief=False)
+            if args.decision_timeout is not None:
+                settings = replace(
+                    settings, decision_timeout=args.decision_timeout if args.decision_timeout > 0 else None
+                )
             config = replace(config, settings=settings)
             problems = credential_problems(config)
             for problem in problems:
@@ -361,6 +438,12 @@ def main(argv: list[str] | None = None) -> None:
                 settings = replace(settings, seed=args.seed)
             if args.rounds is not None:
                 settings = replace(settings, discussion_rounds=args.rounds)
+            if args.no_debrief:
+                settings = replace(settings, debrief=False)
+            if args.decision_timeout is not None:
+                settings = replace(
+                    settings, decision_timeout=args.decision_timeout if args.decision_timeout > 0 else None
+                )
             config = replace(config, settings=settings)
             for problem in credential_problems(config):
                 print(f"warning: {problem}", file=sys.stderr)
@@ -372,6 +455,39 @@ def main(argv: list[str] | None = None) -> None:
                     code=args.code or new_game_code(),
                     spoilers=args.spoilers,
                     color=color,
+                    out_root=None if args.no_logs else args.out,
+                )
+            )
+        elif args.command == "debrief":
+            run_dir = latest_run(args.runs) if args.run == "latest" else Path(args.run)
+            config_path = args.config
+            if config_path is None:
+                saved = json.loads((run_dir / "result.json").read_text(encoding="utf-8")).get("config")
+                if not saved:
+                    parser.error("this run has no saved config path; pass --config")
+                config_path = Path(saved)
+            config = load_config(config_path)
+            print(f"Debriefing {run_dir} with the agents from {config_path}...")
+            debrief = asyncio.run(
+                debrief_saved_run(
+                    run_dir,
+                    config,
+                    listeners=[console_listener(False, color)],
+                    ask_humans=not args.no_human,
+                )
+            )
+            print("\nModel usage:")
+            for agent in debrief.agents:
+                u = agent.client.usage
+                print(f"  {agent.name:<10} {agent.llm_label:<45} calls {u.calls:>3}  "
+                      f"in {u.input_tokens:>7}  out {u.output_tokens:>6}")
+            print(f"Saved to {run_dir / 'transcript.md'} (and events.jsonl).")
+        elif args.command == "web":
+            asyncio.run(
+                serve_web(
+                    args.models,
+                    bind=args.bind,
+                    port=args.port,
                     out_root=None if args.no_logs else args.out,
                 )
             )

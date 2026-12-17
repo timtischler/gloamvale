@@ -122,12 +122,15 @@ class GameClient:
         return None
 
     async def _answer(self, request_id: str, kind: str, payload: dict[str, Any]) -> None:
-        if kind == "choose":
-            reply = await self.player.choose(ChoiceRequest.from_dict(payload))
-        else:
-            reply = await self.player.speak(SpeechRequest.from_dict(payload))
-        self._answers[request_id] = reply.value
-        await self._send_reply(request_id, reply.value)
+        try:
+            if kind == "choose":
+                value = (await self.player.choose(ChoiceRequest.from_dict(payload))).value
+            else:
+                value = (await self.player.speak(SpeechRequest.from_dict(payload))).value
+        except Exception:  # e.g. input closed: answer empty so nobody waits on us
+            value = ""
+        self._answers[request_id] = value
+        await self._send_reply(request_id, value)
 
     async def _send_reply(self, request_id: str, value: str) -> None:
         ws = self._ws
