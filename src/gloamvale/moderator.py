@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
 
+from .debrief import run_debrief
 from .players.base import Player
 from .protocol import (
     MODERATOR,
@@ -53,6 +54,10 @@ class GameSettings:
     # Skip the shuffle and deal exactly this list: players in seat order, then center 1-3.
     # Used for tests and for replaying set-up puzzles. Overrides ``deck``.
     fixed_deal: list[Role] | None = None
+    # After the reveal, each player gives their take (see debrief.py). Not part of the
+    # rules: it never changes the result.
+    debrief: bool = True
+    max_debrief_chars: int = 800
 
 
 @dataclass
@@ -236,7 +241,18 @@ class Moderator:
         await self._night()
         await self._day()
         votes = await self._vote()
-        return await self._finish(votes)
+        result = await self._finish(votes)
+        if self.settings.debrief:
+            self.phase = "debrief"
+            await run_debrief(
+                self.names,
+                self.players,
+                self._emit,
+                max_chars=self.settings.max_debrief_chars,
+                timeout=self.settings.decision_timeout,
+            )
+            result.events = list(self.events)
+        return result
 
     async def _setup(self) -> None:
         self.phase = "setup"

@@ -87,6 +87,8 @@ def parse_config(data: dict[str, Any], source: Path | None = None) -> GameConfig
         seed=game.get("seed"),
         discussion_rounds=int(game.get("discussion_rounds", 3)),
         max_speech_chars=int(game.get("max_speech_chars", 600)),
+        debrief=bool(game.get("debrief", True)),
+        max_debrief_chars=int(game.get("max_debrief_chars", 800)),
         decision_timeout=float(timeout) if timeout else None,
     )
 

@@ -18,7 +18,21 @@ from ..protocol import ChoiceRequest, Event, FatalPlayerError, Reply, SpeechRequ
 from ..roles import SUMMARY, Role, describe_deck, sort_by_night_order
 from .base import Player
 
-PUBLIC_KINDS_IN_RECORD = {"night_start", "day_start", "round", "speech", "vote_call"}
+PUBLIC_KINDS_IN_RECORD = {
+    "night_start",
+    "day_start",
+    "round",
+    "speech",
+    "vote_call",
+    # after the vote: what the agent needs for the post-game debrief
+    "votes",
+    "deaths",
+    "reveal",
+    "night_recap",
+    "result",
+    "debrief_start",
+    "debrief",
+}
 
 RULES_BRIEF = """\
 - Each player was dealt one role card and 3 more cards lie face down in the center. The \
@@ -137,13 +151,16 @@ class LLMAgent(Player):
         elif event.audience == self.name:
             m.private.append(event.text)
         elif event.is_public and event.kind in PUBLIC_KINDS_IN_RECORD:
-            if event.kind == "speech":
+            if event.kind in ("speech", "debrief"):
                 speaker = event.data["speaker"]
                 who = "You" if speaker == self.name else speaker
-                m.public.append(f'{who} said: "{event.data["said"]}"')
+                when = " after the game" if event.kind == "debrief" else ""
+                m.public.append(f'{who} said{when}: "{event.data["said"]}"')
             else:
                 m.public.append(f"MODERATOR: {event.text}")
-        if event.kind == "round":
+        if event.kind == "debrief_start":
+            self._phase_label = "after the game"
+        elif event.kind == "round":
             self._phase_label = f"day round {event.data['round']}"
         elif event.kind == "night_start":
             self._phase_label = "night"
